@@ -14,6 +14,7 @@
       --accent: #58a6ff;
       --green: #238636;
       --green-hover: #2ea043;
+      --danger: #da3633;
       --highlight: #f2cc60;
       --highlight-bg: rgba(242, 204, 96, 0.25);
       --reading-bg: rgba(88, 166, 255, 0.22);
@@ -29,7 +30,7 @@
     .container {
       max-width: 960px;
       margin: 0 auto;
-      padding: 20px 16px 80px;
+      padding: 20px 16px 110px;
     }
     header {
       display: flex;
@@ -90,6 +91,13 @@
       font-weight: 600;
     }
     .btn-primary:hover { background: var(--green-hover); color: #fff; }
+    .btn-stop {
+      background: var(--danger);
+      border-color: rgba(240, 246, 252, 0.15);
+      color: #fff;
+      font-weight: 600;
+    }
+    .btn-stop:hover { opacity: 0.92; color: #fff; }
 
     .guide-box {
       display: none;
@@ -166,6 +174,11 @@
       padding: 10px 14px;
       border-radius: 10px;
       margin-bottom: 14px;
+    }
+    .shortcut-hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-left: auto;
     }
     select {
       background: var(--bg);
@@ -255,6 +268,29 @@
       border-radius: 3px;
       font-weight: 600;
     }
+
+    /* Thanh điều khiển nổi cố định dưới màn hình khi cuộn sâu */
+    .floating-bar {
+      position: fixed;
+      left: 50%;
+      bottom: 12px;
+      transform: translateX(-50%);
+      z-index: 50;
+      width: min(940px, calc(100% - 20px));
+      background: rgba(22, 27, 34, 0.96);
+      border: 1px solid var(--accent);
+      border-radius: 12px;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(8px);
+    }
+    .floating-bar select {
+      max-width: 210px;
+    }
   </style>
 </head>
 <body>
@@ -262,7 +298,7 @@
     <header>
       <div>
         <h1>Tra cứu & Nghe đọc: THUCDONHANGNGAY</h1>
-        <p>Kho của <strong>namnguyen7133-png</strong> — Đọc riêng .TXT hoặc lọc sạch chữ từ .HTML.</p>
+        <p>Kho của <strong>namnguyen7133-png</strong> — Đọc riêng .TXT hoặc lọc sạch chữ từ .HTML (giữ nguyên dấu tiếng Việt).</p>
       </div>
       <div class="edge-actions">
         <button class="btn btn-edge" id="openEdgePcBtn" type="button">💻 Mở Edge (Máy tính)</button>
@@ -286,7 +322,8 @@
     <div class="tts-bar">
       <button class="btn btn-primary" id="playBtn" type="button">▶ Đọc nội dung</button>
       <button class="btn" id="pauseBtn" type="button">⏸ Tạm dừng</button>
-      <button class="btn" id="stopBtn" type="button">⏹ Dừng</button>
+      <button class="btn btn-stop" id="stopBtn" type="button">⏹ Dừng ngay</button>
+      <button class="btn" id="autoScrollBtn" type="button">↕ Tự cuộn: Bật</button>
       <select id="voiceSelect"></select>
       <select id="rateSelect">
         <option value="0.85">0.85x</option>
@@ -294,6 +331,7 @@
         <option value="1.15">1.15x</option>
         <option value="1.3">1.3x</option>
       </select>
+      <span class="shortcut-hint">Phím tắt: <b>Esc</b> dừng • <b>Space</b> tạm dừng/tiếp tục</span>
     </div>
 
     <div class="search-box">
@@ -310,6 +348,15 @@
     <div class="status" id="status">Đang tải danh sách tệp từ GitHub...</div>
     <div class="file-list" id="fileList"></div>
     <div id="results"></div>
+  </div>
+
+  <!-- Thanh điều khiển cố định ở dưới màn hình để dừng hoặc đổi tệp nhanh không cần kéo lên -->
+  <div class="floating-bar" id="floatingBar">
+    <button class="btn" id="floatPauseBtn" type="button">⏸ Tạm dừng</button>
+    <button class="btn btn-stop" id="floatStopBtn" type="button">⏹ Dừng (Esc)</button>
+    <button class="btn" id="floatScrollBtn" type="button">↕ Tự cuộn: Bật</button>
+    <select id="quickFileSelect" title="Chuyển nhanh sang tệp khác"></select>
+    <button class="btn" id="scrollTopBtn" type="button">⬆ Lên đầu</button>
   </div>
 
   <script>
@@ -336,8 +383,15 @@
     const playBtn = document.getElementById("playBtn");
     const pauseBtn = document.getElementById("pauseBtn");
     const stopBtn = document.getElementById("stopBtn");
+    const autoScrollBtn = document.getElementById("autoScrollBtn");
     const voiceSelect = document.getElementById("voiceSelect");
     const rateSelect = document.getElementById("rateSelect");
+
+    const floatPauseBtn = document.getElementById("floatPauseBtn");
+    const floatStopBtn = document.getElementById("floatStopBtn");
+    const floatScrollBtn = document.getElementById("floatScrollBtn");
+    const quickFileSelect = document.getElementById("quickFileSelect");
+    const scrollTopBtn = document.getElementById("scrollTopBtn");
 
     openEdgePcBtn.onclick = () => {
       guideBox.classList.add("show");
@@ -360,9 +414,30 @@
     let selectedFile = null;
     let voices = [];
     let isReading = false;
+    let autoScroll = true;
     let currentLineIdx = 0;
+    let readSessionId = 0;
+
+    function updateAutoScrollButtons() {
+      const label = autoScroll ? "↕ Tự cuộn: Bật" : "↕ Tự cuộn: Tắt";
+      autoScrollBtn.textContent = label;
+      floatScrollBtn.textContent = label;
+    }
+
+    function toggleAutoScroll() {
+      autoScroll = !autoScroll;
+      updateAutoScrollButtons();
+    }
+
+    autoScrollBtn.onclick = toggleAutoScroll;
+    floatScrollBtn.onclick = toggleAutoScroll;
+    scrollTopBtn.onclick = () => {
+      stopReading();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
 
     function loadVoices() {
+      if (typeof speechSynthesis === "undefined") return;
       voices = speechSynthesis.getVoices();
       voiceSelect.innerHTML = "";
       const viVoices = voices.filter(v => v.lang.toLowerCase().includes("vi"));
@@ -431,6 +506,31 @@
       return allDocs;
     }
 
+    function syncQuickFileSelect() {
+      const docs = getActiveDocs();
+      quickFileSelect.innerHTML = "";
+      const allOpt = document.createElement("option");
+      allOpt.value = "";
+      allOpt.textContent = `Tất cả tệp (${docs.length})`;
+      if (selectedFile === null) allOpt.selected = true;
+      quickFileSelect.appendChild(allOpt);
+
+      docs.forEach(doc => {
+        const opt = document.createElement("option");
+        opt.value = doc.name;
+        opt.textContent = doc.name;
+        if (selectedFile === doc.name) opt.selected = true;
+        quickFileSelect.appendChild(opt);
+      });
+    }
+
+    quickFileSelect.onchange = () => {
+      stopReading();
+      selectedFile = quickFileSelect.value || null;
+      renderFileBadges();
+      renderResults();
+    };
+
     function setSourceMode(mode) {
       stopReading();
       sourceMode = mode;
@@ -445,6 +545,7 @@
 
       const modeText = mode === "txt" ? "chế độ chỉ .TXT" : mode === "html" ? "chế độ chỉ .HTML (đã lọc mã)" : "chế độ tất cả";
       statusEl.textContent = `Đang hiển thị ${docs.length} tệp (${modeText}).`;
+      syncQuickFileSelect();
       renderFileBadges();
       renderResults();
     }
@@ -496,7 +597,8 @@
             const rawUrl = `https://raw.githubusercontent.com/${OWNER}/${REPO}/${BRANCH}/${encoded}`;
             const htmlUrl = `https://github.com/${OWNER}/${REPO}/blob/${BRANCH}/${encoded}`;
             const textRes = await fetch(rawUrl);
-            const rawContent = textRes.ok ? await textRes.text() : "";
+            const buf = textRes.ok ? await textRes.arrayBuffer() : new ArrayBuffer(0);
+            const rawContent = new TextDecoder("utf-8").decode(buf);
             const isHtml = f.path.toLowerCase().endsWith(".html") || f.path.toLowerCase().endsWith(".htm");
             const lines = isHtml ? extractTextFromHtml(rawContent) : formatPlainTxt(rawContent);
             return {
@@ -511,6 +613,7 @@
         const docs = getActiveDocs();
         if (docs.length > 0) selectedFile = docs[0].name;
         statusEl.textContent = `Đã tải xong ${allDocs.length} tệp. Chọn chế độ .TXT hoặc .HTML hoặc nhập từ khóa để tìm.`;
+        syncQuickFileSelect();
         renderFileBadges();
         renderResults();
       } catch (err) {
@@ -527,6 +630,7 @@
       allBtn.onclick = () => {
         stopReading();
         selectedFile = null;
+        syncQuickFileSelect();
         renderFileBadges();
         renderResults();
       };
@@ -539,6 +643,7 @@
         badge.onclick = () => {
           stopReading();
           selectedFile = selectedFile === doc.name ? null : doc.name;
+          syncQuickFileSelect();
           renderFileBadges();
           renderResults();
         };
@@ -619,49 +724,90 @@
     }
 
     function stopReading() {
+      readSessionId++;
       isReading = false;
-      speechSynthesis.cancel();
+      if (typeof speechSynthesis !== "undefined") {
+        speechSynthesis.cancel();
+      }
       document.querySelectorAll(".snippet.reading").forEach(el => el.classList.remove("reading"));
+    }
+
+    function togglePauseResume() {
+      if (typeof speechSynthesis === "undefined") return;
+      if (speechSynthesis.paused) {
+        speechSynthesis.resume();
+      } else if (speechSynthesis.speaking) {
+        speechSynthesis.pause();
+      }
     }
 
     function startReadingFrom(startIndex = 0) {
       const snippets = Array.from(document.querySelectorAll(".snippet"));
-      if (!snippets.length) return;
+      if (!snippets.length || typeof speechSynthesis === "undefined") return;
       stopReading();
+      const session = readSessionId;
       isReading = true;
       currentLineIdx = startIndex;
 
       function next() {
-        if (!isReading || currentLineIdx >= snippets.length) {
-          stopReading();
+        if (!isReading || session !== readSessionId || currentLineIdx >= snippets.length) {
+          if (session === readSessionId) stopReading();
           return;
         }
         document.querySelectorAll(".snippet.reading").forEach(el => el.classList.remove("reading"));
         const el = snippets[currentLineIdx];
         el.classList.add("reading");
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (autoScroll) {
+          el.scrollIntoView({ behavior: "auto", block: "center" });
+        }
 
-        const cleanText = el.textContent.replace(/^#?\d+\s*/, "").replace(/[#*`]+/g, " ").trim();
-        if (!cleanText) { currentLineIdx++; next(); return; }
+        const cleanText = el.textContent.replace(/^#?\d+\s*/, "").trim();
+        if (!cleanText) {
+          currentLineIdx++;
+          next();
+          return;
+        }
 
         const u = new SpeechSynthesisUtterance(cleanText);
         const chosen = voices.find(v => v.name === voiceSelect.value);
         if (chosen) u.voice = chosen;
         u.lang = "vi-VN";
         u.rate = parseFloat(rateSelect.value) || 1;
-        u.onend = () => { if (isReading) { currentLineIdx++; next(); } };
-        u.onerror = () => { if (isReading) { currentLineIdx++; next(); } };
+        u.onend = () => {
+          if (isReading && session === readSessionId) {
+            currentLineIdx++;
+            next();
+          }
+        };
+        u.onerror = () => {
+          if (isReading && session === readSessionId) {
+            currentLineIdx++;
+            next();
+          }
+        };
         speechSynthesis.speak(u);
       }
       next();
     }
 
     playBtn.onclick = () => startReadingFrom(0);
-    pauseBtn.onclick = () => {
-      if (speechSynthesis.paused) speechSynthesis.resume();
-      else if (speechSynthesis.speaking) speechSynthesis.pause();
-    };
+    pauseBtn.onclick = togglePauseResume;
+    floatPauseBtn.onclick = togglePauseResume;
     stopBtn.onclick = stopReading;
+    floatStopBtn.onclick = stopReading;
+
+    document.addEventListener("keydown", (e) => {
+      const activeTag = document.activeElement && document.activeElement.tagName;
+      const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+
+      if (e.key === "Escape" || (e.altKey && e.key.toLowerCase() === "s")) {
+        e.preventDefault();
+        stopReading();
+      } else if (e.code === "Space" && !isTyping && isReading) {
+        e.preventDefault();
+        togglePauseResume();
+      }
+    });
 
     searchInput.addEventListener("input", () => { stopReading(); renderResults(); });
     ignoreAccentsEl.addEventListener("change", renderResults);
