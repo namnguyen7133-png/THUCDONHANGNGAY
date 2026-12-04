@@ -30,7 +30,7 @@
     .container {
       max-width: 960px;
       margin: 0 auto;
-      padding: 20px 16px 110px;
+      padding: 20px 16px 130px;
     }
     header {
       display: flex;
@@ -124,11 +124,8 @@
     }
 
     .search-box {
-      position: sticky;
-      top: 0;
-      z-index: 10;
       background: var(--bg);
-      padding: 12px 0;
+      padding: 10px 0;
       border-bottom: 1px solid var(--border);
       margin-bottom: 14px;
     }
@@ -269,27 +266,32 @@
       font-weight: 600;
     }
 
-    /* Thanh điều khiển nổi cố định dưới màn hình khi cuộn sâu */
     .floating-bar {
       position: fixed;
       left: 50%;
-      bottom: 12px;
+      bottom: 10px;
       transform: translateX(-50%);
-      z-index: 50;
-      width: min(940px, calc(100% - 20px));
-      background: rgba(22, 27, 34, 0.96);
-      border: 1px solid var(--accent);
+      z-index: 9999;
+      width: min(950px, calc(100% - 16px));
+      background: rgba(22, 27, 34, 0.97);
+      border: 1.5px solid var(--accent);
       border-radius: 12px;
       padding: 8px 12px;
       display: flex;
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7);
       backdrop-filter: blur(8px);
     }
+    .floating-bar .btn {
+      padding: 7px 11px;
+      font-size: 0.85rem;
+    }
     .floating-bar select {
-      max-width: 210px;
+      max-width: 220px;
+      flex: 1;
+      min-width: 140px;
     }
   </style>
 </head>
@@ -298,7 +300,7 @@
     <header>
       <div>
         <h1>Tra cứu & Nghe đọc: THUCDONHANGNGAY</h1>
-        <p>Kho của <strong>namnguyen7133-png</strong> — Đọc riêng .TXT hoặc lọc sạch chữ từ .HTML (giữ nguyên dấu tiếng Việt).</p>
+        <p>Kho của <strong>namnguyen7133-png</strong> — Đọc riêng .TXT hoặc lọc sạch chữ từ .HTML (đã lọc rác VTT/Video ID).</p>
       </div>
       <div class="edge-actions">
         <button class="btn btn-edge" id="openEdgePcBtn" type="button">💻 Mở Edge (Máy tính)</button>
@@ -342,6 +344,7 @@
       <div class="options">
         <label><input type="checkbox" id="ignoreAccents" checked /> Tìm không phân biệt dấu tiếng Việt</label>
         <label><input type="checkbox" id="caseSensitive" /> Phân biệt chữ HOA / thường</label>
+        <label><input type="checkbox" id="cleanSubTrash" checked /> Lọc sạch rác VTT / Video ID / Trạng thái</label>
       </div>
     </div>
 
@@ -350,13 +353,13 @@
     <div id="results"></div>
   </div>
 
-  <!-- Thanh điều khiển cố định ở dưới màn hình để dừng hoặc đổi tệp nhanh không cần kéo lên -->
   <div class="floating-bar" id="floatingBar">
+    <button class="btn btn-primary" id="floatPlayBtn" type="button">▶ Đọc</button>
     <button class="btn" id="floatPauseBtn" type="button">⏸ Tạm dừng</button>
     <button class="btn btn-stop" id="floatStopBtn" type="button">⏹ Dừng (Esc)</button>
     <button class="btn" id="floatScrollBtn" type="button">↕ Tự cuộn: Bật</button>
-    <select id="quickFileSelect" title="Chuyển nhanh sang tệp khác"></select>
-    <button class="btn" id="scrollTopBtn" type="button">⬆ Lên đầu</button>
+    <select id="quickFileSelect" title="Chuyển nhanh sang tệp HTML/TXT khác"></select>
+    <button class="btn" id="scrollTopBtn" type="button">⬆ Đầu trang</button>
   </div>
 
   <script>
@@ -368,6 +371,7 @@
     const searchInput = document.getElementById("searchInput");
     const ignoreAccentsEl = document.getElementById("ignoreAccents");
     const caseSensitiveEl = document.getElementById("caseSensitive");
+    const cleanSubTrashEl = document.getElementById("cleanSubTrash");
     const statusEl = document.getElementById("status");
     const fileListEl = document.getElementById("fileList");
     const resultsEl = document.getElementById("results");
@@ -387,6 +391,7 @@
     const voiceSelect = document.getElementById("voiceSelect");
     const rateSelect = document.getElementById("rateSelect");
 
+    const floatPlayBtn = document.getElementById("floatPlayBtn");
     const floatPauseBtn = document.getElementById("floatPauseBtn");
     const floatStopBtn = document.getElementById("floatStopBtn");
     const floatScrollBtn = document.getElementById("floatScrollBtn");
@@ -410,7 +415,7 @@
     };
 
     let allDocs = [];
-    let sourceMode = "all"; // "all" | "txt" | "html"
+    let sourceMode = "all";
     let selectedFile = null;
     let voices = [];
     let isReading = false;
@@ -461,39 +466,52 @@
       return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    function normalizeBlankLines(lines) {
-      const cleaned = [];
-      let prevBlank = false;
-      for (const rawLine of lines) {
-        const line = rawLine.replace(/\u00a0/g, " ").trimEnd();
-        if (!line.trim()) {
-          if (!prevBlank) {
-            cleaned.push("");
-            prevBlank = true;
-          }
-        } else {
-          cleaned.push(line);
-          prevBlank = false;
+    function sanitizeLine(rawLine, shouldCleanTrash) {
+      let line = rawLine.replace(/\u00a0/g, " ").trim();
+      if (!line) return "";
+      if (!shouldCleanTrash) return line;
+
+      if (/^Video ID\s*:/i.test(line)) return "";
+      if (/^Trạng thái\s*:/i.test(line)) return "";
+      if (/^WEBVTT$/i.test(line)) return "";
+      if (/^\d{2}:\d{2}(?::\d{2})?[.,]\d{3}\s*-->\s*\d{2}:\d{2}(?::\d{2})?[.,]\d{3}/.test(line)) return "";
+
+      line = line.replace(/🎬/g, "").trim();
+      line = line.replace(/_[A-Za-z0-9_-]{4,15}\.(?:vi|en|auto)\b.*$/i, "").trim();
+      line = line.replace(/\bCó Sub Việt\s*\(Đã xóa vtt\)\s*$/i, "").trim();
+      line = line.replace(/\(\s*Đã xóa vtt\s*\)\s*$/i, "").trim();
+      line = line.replace(/<[^>]+>/g, " ").replace(/\s{2,}/g, " ").trim();
+
+      return line;
+    }
+
+    function buildCleanLines(rawLines) {
+      const shouldCleanTrash = cleanSubTrashEl.checked;
+      const result = [];
+      for (const raw of rawLines) {
+        const cleaned = sanitizeLine(raw, shouldCleanTrash);
+        if (cleaned) {
+          result.push(cleaned);
         }
       }
-      while (cleaned.length && !cleaned[0].trim()) cleaned.shift();
-      while (cleaned.length && !cleaned[cleaned.length - 1].trim()) cleaned.pop();
-      return cleaned;
+      return result;
     }
 
-    function formatPlainTxt(rawText) {
-      const lines = rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
-      return normalizeBlankLines(lines);
-    }
-
-    function extractTextFromHtml(rawHtml) {
+    function extractRawLinesFromHtml(rawHtml) {
       const parser = new DOMParser();
       const parsed = parser.parseFromString(rawHtml, "text/html");
       parsed.querySelectorAll("script, style, noscript, svg, template").forEach(el => el.remove());
 
       const bodyText = (parsed.body && (parsed.body.innerText || parsed.body.textContent)) || "";
-      const lines = bodyText.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
-      return normalizeBlankLines(lines);
+      return bodyText.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+    }
+
+    function extractRawLinesFromTxt(rawText) {
+      return rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+    }
+
+    function getDocLines(doc) {
+      return buildCleanLines(doc.rawLines);
     }
 
     function getActiveDocs() {
@@ -529,6 +547,7 @@
       selectedFile = quickFileSelect.value || null;
       renderFileBadges();
       renderResults();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     };
 
     function setSourceMode(mode) {
@@ -600,19 +619,19 @@
             const buf = textRes.ok ? await textRes.arrayBuffer() : new ArrayBuffer(0);
             const rawContent = new TextDecoder("utf-8").decode(buf);
             const isHtml = f.path.toLowerCase().endsWith(".html") || f.path.toLowerCase().endsWith(".htm");
-            const lines = isHtml ? extractTextFromHtml(rawContent) : formatPlainTxt(rawContent);
+            const rawLines = isHtml ? extractRawLinesFromHtml(rawContent) : extractRawLinesFromTxt(rawContent);
             return {
               name: f.path,
               kind: isHtml ? "html" : "txt",
               htmlUrl,
-              lines
+              rawLines
             };
           })
         );
 
         const docs = getActiveDocs();
         if (docs.length > 0) selectedFile = docs[0].name;
-        statusEl.textContent = `Đã tải xong ${allDocs.length} tệp. Chọn chế độ .TXT hoặc .HTML hoặc nhập từ khóa để tìm.`;
+        statusEl.textContent = `Đã tải xong ${allDocs.length} tệp. Đã bật lọc sạch rác VTT & Video ID.`;
         syncQuickFileSelect();
         renderFileBadges();
         renderResults();
@@ -661,14 +680,15 @@
       if (!rawQuery) {
         if (selectedFile && targetDocs.length) {
           const doc = targetDocs[0];
+          const lines = getDocLines(doc);
           const tagLabel = doc.kind === "html" ? "HTML đã lọc mã" : "TXT thuần";
           resultsEl.innerHTML = `
             <div class="result-card">
               <div class="result-header">
                 <a class="result-title" href="${doc.htmlUrl}" target="_blank">${escapeHtml(doc.name)}</a>
-                <span class="match-count">${tagLabel} • ${doc.lines.length} dòng</span>
+                <span class="match-count">${tagLabel} • ${lines.length} câu sạch</span>
               </div>
-              ${doc.lines.map((line, idx) =>
+              ${lines.map((line, idx) =>
                 `<div class="snippet"><span class="line-num">${idx + 1}</span>${escapeHtml(line)}</div>`
               ).join("")}
             </div>`;
@@ -685,8 +705,9 @@
       let totalMatches = 0, matchedFiles = 0, html = "";
 
       targetDocs.forEach(doc => {
+        const lines = getDocLines(doc);
         const matchedLines = [];
-        doc.lines.forEach((line, idx) => {
+        lines.forEach((line, idx) => {
           if (!line.trim()) return;
           let normLine = ignoreAccents ? removeAccents(line) : line;
           if (!caseSensitive) normLine = normLine.toLowerCase();
@@ -791,6 +812,7 @@
     }
 
     playBtn.onclick = () => startReadingFrom(0);
+    floatPlayBtn.onclick = () => startReadingFrom(0);
     pauseBtn.onclick = togglePauseResume;
     floatPauseBtn.onclick = togglePauseResume;
     stopBtn.onclick = stopReading;
@@ -812,6 +834,7 @@
     searchInput.addEventListener("input", () => { stopReading(); renderResults(); });
     ignoreAccentsEl.addEventListener("change", renderResults);
     caseSensitiveEl.addEventListener("change", renderResults);
+    cleanSubTrashEl.addEventListener("change", () => { stopReading(); renderResults(); });
     clearBtn.addEventListener("click", () => {
       stopReading();
       searchInput.value = "";
